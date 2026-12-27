@@ -301,6 +301,37 @@ to force initialization.
 Previously published offline installers retain their original tagged instructions.
 Their scripts are not used for these manifest-based releases.
 
+#### Recover a Liquibase lock after an interrupted startup
+
+If the webapp repeatedly reports `Could not acquire change log lock` after a
+crash, first check whether another instance is still migrating the database.
+Let a running migration finish. The age of a lock alone cannot tell you
+whether its owner has stopped.
+
+For a confirmed interruption, [make a backup](docs/backup-restore.md) and
+keep the application services stopped. Stop any external migration jobs and
+other clients of this database too. With only the database running, inspect
+the recorded owner from the installation directory:
+
+```sh
+docker compose exec -T db.openelis.org psql -X -U clinlims -d clinlims \
+  -c 'SELECT locked, lockgranted, lockedby FROM clinlims.databasechangeloglock WHERE id = 1'
+```
+
+Only if the row is locked and you have verified that the owner has stopped,
+run the following command once:
+
+```sh
+docker compose exec -T db.openelis.org psql -X -U clinlims -d clinlims \
+  < scripts/release-liquibase-lock.sql
+```
+
+The script refuses to proceed if another client is connected or the table
+is busy. `UPDATE 1` followed by `COMMIT` confirms release. `UPDATE 0` means
+no locked row was changed. The script does not undo schema changes. Check
+the failed migration before restarting with the online or offline command
+above, then check `docker compose logs oe.openelis.org` for startup errors.
+
 ## LIGHT INSTALLATION
 
 A lab that needs no integration with other systems can run OpenELIS without
